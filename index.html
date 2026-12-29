@@ -1,0 +1,487 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>3B Elektrik Alan (+2q ve -q)</title>
+
+  <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/3.4.5/aframe/build/aframe-ar.js"></script>
+</head>
+
+<body style="margin:0; overflow:hidden; touch-action:none;">
+
+<a-scene embedded arjs="sourceType: webcam; debugUIEnabled: false;">
+
+  <a-marker preset="hiro">
+
+    <a-entity id="model">
+
+      <!-- YÜKLER -->
+
+      <a-sphere position="-1 0 0" radius="0.15" color="red"></a-sphere>
+      <a-sphere position="1 0 0" radius="0.15" color="blue"></a-sphere>
+
+      <!-- POZİTİF ETİKET -->
+
+      <a-entity position="-1 0.38 0">
+        <a-plane width="0.75" height="0.25" color="black"></a-plane>
+        <a-text value="+2q" color="white"
+          align="center" position="0 0 0.02" width="3"></a-text>
+      </a-entity>
+
+      <!-- NEGATİF ETİKET -->
+
+      <a-entity position="1 0.38 0">
+        <a-plane width="0.75" height="0.25" color="black"></a-plane>
+        <a-text value="-q" color="white"
+          align="center" position="0 0 0.02" width="3"></a-text>
+      </a-entity>
+
+      <a-entity id="field"></a-entity>
+
+    </a-entity>
+
+  </a-marker>
+
+  <a-entity camera></a-entity>
+
+</a-scene>
+
+
+<script>
+
+const field = document.querySelector("#field");
+const model = document.querySelector("#model");
+
+const BLUE = "#2878B8";
+
+// YÜKLER
+
+const charges = [
+  {x:-1, y:0, z:0, q: 2},
+  {x: 1, y:0, z:0, q:-1}
+];
+
+
+// ELEKTRİK ALANI
+
+function E(x,y,z){
+
+  let Ex=0,Ey=0,Ez=0;
+
+  charges.forEach(c=>{
+
+    let dx=x-c.x;
+    let dy=y-c.y;
+    let dz=z-c.z;
+
+    let r=Math.sqrt(dx*dx+dy*dy+dz*dz);
+
+    if(r<0.05) return;
+
+    Ex+=c.q*dx/(r*r*r);
+    Ey+=c.q*dy/(r*r*r);
+    Ez+=c.q*dz/(r*r*r);
+
+  });
+
+  return {Ex,Ey,Ez};
+}
+
+
+// YALNIZCA ÜÇGEN ŞEKLİNDE VEKTÖR UCU
+
+function createArrow(position,direction){
+
+  const arrow=document.createElement("a-entity");
+
+  // OK UCU - İKİ KALIN ÇİZGİ
+
+  const left=document.createElement("a-cylinder");
+
+  left.setAttribute("radius","0.006");
+  left.setAttribute("height","0.055");
+  left.setAttribute("color",BLUE);
+  left.setAttribute("position","-0.018 0.018 0");
+  left.setAttribute("rotation","0 0 -45");
+
+  arrow.appendChild(left);
+
+  const right=document.createElement("a-cylinder");
+
+  right.setAttribute("radius","0.006");
+  right.setAttribute("height","0.055");
+  right.setAttribute("color",BLUE);
+  right.setAttribute("position","0.018 0.018 0");
+  right.setAttribute("rotation","0 0 45");
+
+  arrow.appendChild(right);
+
+  arrow.setAttribute(
+    "position",
+    `${position.x} ${position.y} ${position.z}`
+  );
+
+  // OKUN YÖNÜ
+
+  const quaternion=new AFRAME.THREE.Quaternion();
+
+  quaternion.setFromUnitVectors(
+    new AFRAME.THREE.Vector3(0,1,0),
+    direction
+  );
+
+  arrow.object3D.quaternion.copy(quaternion);
+
+  field.appendChild(arrow);
+
+}
+
+
+// ELEKTRİK ALAN ÇİZGİSİ
+
+function createLine(x,y,z){
+
+  let points=[];
+  let targetNegative=false;
+  let escaped=false;
+
+  for(let i=0;i<1000;i++){
+
+    let f=E(x,y,z);
+
+    let mag=Math.sqrt(
+      f.Ex*f.Ex+f.Ey*f.Ey+f.Ez*f.Ez
+    );
+
+    if(mag<0.0001) break;
+
+    let step=0.025;
+
+    let nx=x+f.Ex/mag*step;
+    let ny=y+f.Ey/mag*step;
+    let nz=z+f.Ez/mag*step;
+
+    // NEGATİF YÜKE ULAŞMA
+
+    let dNegative=Math.sqrt(
+      (nx-1)**2+ny*ny+nz*nz
+    );
+
+    if(dNegative<0.14){
+
+      points.push({x,y,z,nx,ny,nz});
+
+      targetNegative=true;
+      break;
+
+    }
+
+    // POZİTİF YÜKÜN İÇİNE GİRME
+
+    let dPositive=Math.sqrt(
+      (nx+1)**2+ny*ny+nz*nz
+    );
+
+    if(dPositive<0.14) break;
+
+    // SONSUZLUK SINIRI
+
+    if(
+      Math.abs(nx)>5 ||
+      Math.abs(ny)>5 ||
+      Math.abs(nz)>5
+    ){
+
+      points.push({x,y,z,nx,ny,nz});
+
+      escaped=true;
+      break;
+
+    }
+
+    points.push({x,y,z,nx,ny,nz});
+
+    x=nx;
+    y=ny;
+    z=nz;
+
+  }
+
+
+  if(points.length<2) return;
+
+
+  // ÇİZGİLERİ OLUŞTUR
+  // ÖNCEKİ KODLA AYNI KALINLIK: 0.0025
+
+  points.forEach(p=>{
+
+    const line=document.createElement("a-cylinder");
+
+    const start=new AFRAME.THREE.Vector3(
+      p.x,p.y,p.z
+    );
+
+    const end=new AFRAME.THREE.Vector3(
+      p.nx,p.ny,p.nz
+    );
+
+    const difference=new AFRAME.THREE.Vector3()
+      .subVectors(end,start);
+
+    const length=difference.length();
+
+    line.setAttribute("radius","0.0025");
+    line.setAttribute("height",length);
+    line.setAttribute("color",BLUE);
+
+    line.object3D.position.copy(
+      start.clone().add(end).multiplyScalar(0.5)
+    );
+
+    line.object3D.quaternion.setFromUnitVectors(
+      new AFRAME.THREE.Vector3(0,1,0),
+      difference.normalize()
+    );
+
+    field.appendChild(line);
+
+  });
+
+
+  // HER ÇİZGİDE YALNIZCA BİR OK
+
+  if(points.length>=2){
+
+    const arrowIndex=Math.max(
+      1,
+      Math.min(
+        points.length-1,
+        Math.floor(points.length*0.6)
+      )
+    );
+
+    const p=points[arrowIndex];
+
+    const direction=new AFRAME.THREE.Vector3(
+      p.nx-p.x,
+      p.ny-p.y,
+      p.nz-p.z
+    ).normalize();
+
+    const position={
+      x:(p.x+p.nx)/2,
+      y:(p.y+p.ny)/2,
+      z:(p.z+p.nz)/2
+    };
+
+    createArrow(position,direction);
+
+  }
+
+  return {
+    targetNegative,
+    escaped
+  };
+
+}
+
+
+// +2q YÜKÜNDEN 24 ÇİZGİ
+
+const positiveLines=24;
+const startRadius=0.20;
+
+const goldenAngle=Math.PI*(3-Math.sqrt(5));
+
+let negativeCount=0;
+let escapedCount=0;
+
+for(let i=0;i<positiveLines;i++){
+
+  let yy=1-2*(i+0.5)/positiveLines;
+  let rr=Math.sqrt(1-yy*yy);
+  let theta=goldenAngle*i;
+
+  let x=startRadius*rr*Math.cos(theta);
+  let y=startRadius*yy;
+  let z=startRadius*rr*Math.sin(theta);
+
+  let result=createLine(-1+x,y,z);
+
+  if(result){
+
+    if(result.targetNegative){
+      negativeCount++;
+    }
+
+    if(result.escaped){
+      escapedCount++;
+    }
+
+  }
+
+}
+
+console.log("Negatif yükte sonlanan çizgiler:",negativeCount);
+console.log("Sonsuza giden çizgiler:",escapedCount);
+
+
+// TELEFONDA DÖNDÜRME VE ZOOM
+
+const scene=document.querySelector("a-scene");
+
+let previousX=0;
+let previousY=0;
+
+let initialDistance=0;
+let initialScale=1;
+
+let touchMode="";
+
+
+function getDistance(t1,t2){
+
+  const dx=t2.clientX-t1.clientX;
+  const dy=t2.clientY-t1.clientY;
+
+  return Math.sqrt(dx*dx+dy*dy);
+
+}
+
+
+scene.addEventListener("renderstart",function(){
+
+  const canvas=scene.canvas;
+
+  canvas.style.touchAction="none";
+
+
+  // DOKUNMA
+
+  canvas.addEventListener("touchstart",function(e){
+
+    e.preventDefault();
+
+    if(e.touches.length===1){
+
+      touchMode="rotate";
+
+      previousX=e.touches[0].clientX;
+      previousY=e.touches[0].clientY;
+
+    }
+
+    if(e.touches.length===2){
+
+      touchMode="zoom";
+
+      initialDistance=getDistance(
+        e.touches[0],
+        e.touches[1]
+      );
+
+      initialScale=model.object3D.scale.x;
+
+    }
+
+  },{passive:false});
+
+
+  // PARMAK HAREKETİ
+
+  canvas.addEventListener("touchmove",function(e){
+
+    e.preventDefault();
+
+    // TEK PARMAKLA DÖNDÜRME
+
+    if(e.touches.length===1 && touchMode==="rotate"){
+
+      const currentX=e.touches[0].clientX;
+      const currentY=e.touches[0].clientY;
+
+      const dx=currentX-previousX;
+      const dy=currentY-previousY;
+
+      model.object3D.rotation.y+=dx*0.01;
+      model.object3D.rotation.x+=dy*0.01;
+
+      previousX=currentX;
+      previousY=currentY;
+
+    }
+
+
+    // İKİ PARMAKLA YAKINLAŞTIRMA
+
+    if(e.touches.length===2){
+
+      const distance=getDistance(
+        e.touches[0],
+        e.touches[1]
+      );
+
+      if(initialDistance>0){
+
+        let newScale=
+          initialScale*(distance/initialDistance);
+
+        newScale=Math.max(0.5,Math.min(3,newScale));
+
+        model.object3D.scale.set(
+          newScale,
+          newScale,
+          newScale
+        );
+
+      }
+
+    }
+
+  },{passive:false});
+
+
+  // PARMAK KALKTIĞINDA
+
+  canvas.addEventListener("touchend",function(e){
+
+    if(e.touches.length===1){
+
+      touchMode="rotate";
+
+      previousX=e.touches[0].clientX;
+      previousY=e.touches[0].clientY;
+
+    }
+    else if(e.touches.length===0){
+
+      touchMode="";
+
+    }
+
+    if(e.touches.length<2){
+
+      initialDistance=0;
+
+    }
+
+  },{passive:false});
+
+
+  canvas.addEventListener("touchcancel",function(){
+
+    touchMode="";
+    initialDistance=0;
+
+  });
+
+});
+
+</script>
+
+</body>
+</html>
